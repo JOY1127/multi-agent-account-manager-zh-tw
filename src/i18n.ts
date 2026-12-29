@@ -1,16 +1,38 @@
 import { english } from "./locales/en";
+import {
+  traditionalChinese,
+  backendExactZhTW,
+  backendPatternRulesZhTW,
+} from "./locales/zh-TW";
 
-export type AppLanguage = "zh-CN" | "en";
+export type AppLanguage = "zh-CN" | "zh-TW" | "en";
 
 const LANGUAGE_STORAGE_KEY = "maam_language";
-const translations: Readonly<Record<string, string>> = english;
 
 export function isChineseLocale(raw?: string | null): boolean {
   return /^zh(?:[-_]|$)/i.test((raw ?? "").trim());
 }
 
+export function isTraditionalChineseLocale(raw?: string | null): boolean {
+  return /^zh[-_](?:tw|hk|mo|hant)\b/i.test((raw ?? "").trim());
+}
+
 export function resolveAppLanguage(raw?: string | null): AppLanguage {
-  return isChineseLocale(raw) ? "zh-CN" : "en";
+  if (isTraditionalChineseLocale(raw)) return "zh-TW";
+  if (isChineseLocale(raw)) return "zh-CN";
+  return "en";
+}
+
+function getDocumentTitle(lang: AppLanguage): string {
+  if (lang === "en") return "Diehao · AI Account Manager";
+  if (lang === "zh-TW") return "疊號";
+  return "叠号";
+}
+
+function getTranslations(lang: AppLanguage): Readonly<Record<string, string>> | null {
+  if (lang === "en") return english;
+  if (lang === "zh-TW") return traditionalChinese;
+  return null;
 }
 
 function loadLanguage(): AppLanguage {
@@ -25,7 +47,7 @@ function loadLanguage(): AppLanguage {
 
 let language = loadLanguage();
 document.documentElement.lang = language;
-document.title = language === "en" ? "Diehao · AI Account Manager" : "叠号";
+document.title = getDocumentTitle(language);
 
 export function getLanguage(): AppLanguage {
   return language;
@@ -35,7 +57,7 @@ export function setLanguage(next: AppLanguage): void {
   const normalized = resolveAppLanguage(next);
   language = normalized;
   document.documentElement.lang = normalized;
-  document.title = normalized === "en" ? "Diehao · AI Account Manager" : "叠号";
+  document.title = getDocumentTitle(normalized);
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, normalized);
   } catch {
@@ -61,12 +83,14 @@ function interpolate(message: string, values: MessageValue[]): string {
 }
 
 export function t(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? translations[source] : source;
+  const dict = getTranslations(language);
+  const message = dict && Object.hasOwn(dict, source) ? dict[source] : source;
   return interpolate(message, values);
 }
 
 export function tHtml(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? escapeHtml(translations[source]) : source;
+  const dict = getTranslations(language);
+  const message = dict && Object.hasOwn(dict, source) ? escapeHtml(dict[source]) : source;
   return interpolate(message, values);
 }
 
@@ -530,12 +554,25 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
 ];
 
 export function tBackend(source: string): string {
-  if (language !== "en" || !source || !CJK_RE.test(source)) {
+  if (language === "zh-CN" || !source || !CJK_RE.test(source)) {
     return source;
   }
   const trimmed = source.trim();
-  if (Object.hasOwn(translations, trimmed)) {
-    return translations[trimmed];
+  const dict = getTranslations(language);
+  if (dict && Object.hasOwn(dict, trimmed)) {
+    return dict[trimmed];
+  }
+  if (language === "zh-TW") {
+    if (Object.hasOwn(backendExactZhTW, trimmed)) {
+      return backendExactZhTW[trimmed];
+    }
+    for (const [re, formatter] of backendPatternRulesZhTW) {
+      const match = trimmed.match(re);
+      if (match) {
+        return formatter(...match);
+      }
+    }
+    return source;
   }
   if (Object.hasOwn(BACKEND_EXACT_EN, trimmed)) {
     return BACKEND_EXACT_EN[trimmed];
